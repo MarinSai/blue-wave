@@ -30,47 +30,45 @@
   let cw = 0, scene;
   $: etroit = cw < 600;
   $: H = etroit ? 320 : 380;
-  const G = 30, D_ = 16, BAS = 44;
+  const BAS = 44;
   $: HAUT = etroit ? 46 : 50;
   $: base = H - BAS;
   $: k = (base - HAUT) / MAX;
-  $: pas = Math.max(1, (cw - G - D_) / N);
-  $: L = Math.max(8, pas * (etroit ? 0.95 : 0.8));
-  $: X = (i) => G + pas * i + pas * 0.45;
+  /* Une seule vague dessinée une fois (boîte de 120 × 100, crête en x = 86), agrandie en proportion :
+     hauteur = écart en points. La largeur suit la hauteur ; sur un écran étroit, toutes les vagues
+     sont resserrées horizontalement du même facteur, pour que la forme reste identique d'une vague à l'autre. */
+  const VAGUE = 'M0,100 C18,100 30,92 40,70 C52,42 62,8 86,2 C100,-2 112,6 116,18 C119,28 112,36 104,33 C97,30 98,22 104,20 C96,18 86,26 82,44 C78,64 84,88 104,100 Z';
+  const CRETE = 86, AVANT = 120 - CRETE;
+  $: besoinG = CRETE / 100 * Math.abs(DONNEES[0].v) * k;            // dos de la première vague
+  $: besoinD = AVANT / 100 * Math.abs(DONNEES[DERNIER].v) * k + 6;  // rouleau de la dernière vague
+  // sur téléphone, toutes les vagues sont légèrement resserrées (même facteur pour toutes)
+  $: f = etroit ? 0.72 : 1;
+  $: gauche = besoinG * f + 2;
+  $: droite = besoinD * f;
+  $: pas = Math.max(1, (cw - gauche - droite) / (N - 1));
+  $: X = (i) => gauche + pas * i;
   $: Y = (v) => base - Math.abs(v) * k;
-
-  // vague qui déferle vers la droite ; simple bosse quand elle est trop basse pour s'enrouler
-  function vague(x, h, w, b) {
-    const t = b - h;
-    if (h < 14) return `M${x - w},${b} C${x - w * 0.45},${b} ${x - w * 0.3},${t} ${x + w * 0.05},${t} C${x + w * 0.35},${t} ${x + w * 0.4},${b} ${x + w * 0.7},${b} Z`;
-    // dos en pente douce, crête projetée vers l'avant, lèvre qui retombe et creux de la vague ;
-    // la taille de la lèvre suit la largeur, pas la hauteur, pour garder la même forme quelle que soit la vague
-    const c = Math.min(h * 0.4, w * 0.7), r = h - c;
-    return `M${x - w},${b} C${x - w * 0.62},${b} ${x - w * 0.42},${t + h * 0.04} ${x + w * 0.02},${t} ` +
-      `C${x + w * 0.34},${t - c * 0.08} ${x + w * 0.64},${t + c * 0.28} ${x + w * 0.62},${t + c * 0.85} ` +
-      `C${x + w * 0.6},${t + c * 1.18} ${x + w * 0.45},${t + c * 1.18} ${x + w * 0.41},${t + c * 0.86} ` +
-      `C${x + w * 0.39},${t + c * 0.66} ${x + w * 0.46},${t + c * 0.58} ${x + w * 0.51},${t + c * 0.64} ` +
-      `C${x + w * 0.36},${t + c * 0.5} ${x + w * 0.24},${t + c + r * 0.15} ${x + w * 0.26},${t + c + r * 0.5} ` +
-      `C${x + w * 0.28},${b - r * 0.12} ${x + w * 0.5},${b} ${x + w * 0.78},${b} Z`;
-  }
+  $: forme = (d) => { const h = Math.max(1.5, Math.abs(d.v) * k), sc = h / 100;
+    return `translate(${(X(d.i) - CRETE * sc * f).toFixed(2)},${(base - h).toFixed(2)}) scale(${(sc * f).toFixed(4)},${sc.toFixed(4)})`; };
 
   /* ------------------------------------------------------------------
      Étiquettes de crête : priorité 2026, 1974, puis par hauteur ; une étiquette
      qui en chevaucherait une autre n'est pas affichée.
      ------------------------------------------------------------------ */
-  const CLES_TEL = [2026, 1974, 1958, 1946, 1994, 2010];
+  // chiffres affichés en permanence (les autres apparaissent au survol) : ceux qui ne tombent pas sur une autre vague
+  const CLES = [2026, 1974, 1958, 1946, 1994, 2010];
   $: etiquettes = (() => {
     if (!cw) return [];
     const res = [], boites = [];
     const ordre = [...DONNEES].filter((d) => d.v !== 0)
       .sort((a, b) => (b.an === 2026) - (a.an === 2026) || (b.an === 1974) - (a.an === 1974) || Math.abs(b.v) - Math.abs(a.v));
     for (const d of ordre) {
-      if (etroit && !CLES_TEL.includes(d.an)) continue;
+      if (!CLES.includes(d.an)) continue;
       const grand = d.an === 2026;
       const fs = grand ? (etroit ? 20 : 24) : (etroit ? 11.5 : 12.5);
       const txt = '+' + virgule(d.v);
       const w = txt.length * fs * (grand ? 0.6 : 0.56);
-      let cx = X(d.i) + L * 0.05, ancre = 'middle';
+      let cx = X(d.i), ancre = 'middle';
       const y = Y(d.v) - (grand ? 10 : 7);
       let x0 = cx - w / 2;
       if (x0 + w > cw - 2) { ancre = 'end'; cx = cw - 2; x0 = cx - w; }
@@ -120,8 +118,8 @@
   </header>
 
   <ul class="cle" aria-label="Clé de lecture">
-    <li><svg width="22" height="14" viewBox="0 0 22 14" aria-hidden="true"><path d={vague(9, 13, 11, 14)} fill={COUL_2026} /></svg>{T.cle[0]}</li>
-    <li><svg width="22" height="14" viewBox="0 0 22 14" aria-hidden="true"><path d={vague(9, 13, 11, 14)} fill="#dd203c" /></svg>{T.cle[1]}</li>
+    <li><svg width="18" height="15" viewBox="0 -4 122 104" aria-hidden="true"><path d={VAGUE} fill={COUL_2026} /></svg>{T.cle[0]}</li>
+    <li><svg width="18" height="15" viewBox="0 -4 122 104" aria-hidden="true"><path d={VAGUE} fill="#dd203c" /></svg>{T.cle[1]}</li>
   </ul>
 
   <div class="scene" bind:this={scene} bind:clientWidth={cw} style="height:{H}px" class:vu class:instant
@@ -136,7 +134,7 @@
 
       <!-- niveau de 1974 -->
       <g class="niveau" style="transition-delay:{FIN}s">
-        <line x1={X(REF.i) + L * 0.05} x2={cw} y1={Y(REF.v)} y2={Y(REF.v)} />
+        <line x1={X(REF.i)} x2={cw} y1={Y(REF.v)} y2={Y(REF.v)} />
         <text x={cw - 2} y={Y(REF.v) - 6} text-anchor="end">{T.niveau}</text>
       </g>
 
@@ -144,11 +142,10 @@
       <rect class="mer" x={0} y={base} width={cw} height={9} />
 
       <!-- vagues -->
-      {#each [...DONNEES].reverse() as d}
-        <path class="vague" class:atenue={sel !== null && sel !== d.i}
-              d={vague(X(d.i), Math.max(2, Math.abs(d.v) * k), L, base)}
-              fill={couleur(d)} stroke="#fff" stroke-width="1"
-              style="transition-delay:{instant ? 0 : RETARD(d.i)}s;transition-duration:{d.i === DERNIER ? 1.2 : 0.75}s" />
+      {#each [...DONNEES].sort((a, b) => Math.abs(b.v) - Math.abs(a.v)) as d}
+        <g transform={forme(d)}><path class="vague" class:choisi={sel === d.i} d={VAGUE}
+              fill={couleur(d)} stroke="#fff" stroke-width="1.2" vector-effect="non-scaling-stroke"
+              style="transition-delay:{instant ? 0 : RETARD(d.i)}s;transition-duration:{d.i === DERNIER ? 1.2 : 0.75}s" /></g>
       {/each}
       <line class="ligne-mer" x1={0} x2={cw} y1={base} y2={base} />
 
@@ -168,7 +165,7 @@
 
       <!-- zones de survol -->
       {#each DONNEES as d}
-        <rect class="zone" x={G + pas * d.i} y={0} width={pas} height={H}
+        <rect class="zone" x={X(d.i) - pas / 2} y={0} width={pas} height={H}
               on:pointerenter={() => (sel = d.i)} on:click={() => (sel = sel === d.i ? null : d.i)} />
       {/each}
     </svg>
@@ -214,7 +211,7 @@
   .vague{transform-box:fill-box;transform-origin:50% 100%;transform:scaleY(0.02);
          transition-property:transform,opacity;transition-timing-function:cubic-bezier(.2,.75,.25,1);opacity:1}
   .vu .vague{transform:scaleY(1)}
-  .vague.atenue{opacity:.45;transition-delay:0s!important;transition-duration:.2s!important}
+  .vague.choisi{stroke:#141414;stroke-width:2px}
 
   .crete{font-weight:600;font-variant-numeric:lining-nums;paint-order:stroke;stroke:#fff;stroke-width:3px;stroke-linejoin:round;
          opacity:0;transition:opacity .5s ease}
